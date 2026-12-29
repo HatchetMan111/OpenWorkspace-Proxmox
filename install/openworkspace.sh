@@ -1101,7 +1101,7 @@ uninstall_script() {
     [[ "$answer" =~ ^[jJyY]$ ]] || { msg_info "Abgebrochen."; exit 0; }
   fi
   if container_running; then
-    pct stop "$CTID" --timeout 60 || true
+    pct stop "$CTID" >/dev/null 2>&1 || true
   fi
   pct destroy "$CTID" --purge
   msg_ok "Container ${CTID} (${APP_NAME}) entfernt."
@@ -1277,7 +1277,7 @@ main() {
         die "--force im non-interactive Modus benötigt --yes."
       fi
       local forced_id="$CTID"
-      pct stop "$CTID" --timeout 60 2>/dev/null || true
+      pct stop "$CTID" >/dev/null 2>&1 || true
       pct destroy "$CTID" --purge
       msg_ok "Alter Container ${forced_id} entfernt – Neuinstallation folgt."
       CTID="$forced_id"

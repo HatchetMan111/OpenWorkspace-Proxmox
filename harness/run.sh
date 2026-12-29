@@ -1239,7 +1239,7 @@ ec=$(do_install); assert_exit 0 "$ec"
 ec=$(run_installer --non-interactive --uninstall --id 150 --yes); assert_exit 0 "$ec"
 assert_out "entfernt"
 assert_no_file "$HS/ct_150.status"
-assert_calls 1 "pct stop 150 --timeout 60"
+assert_calls 1 "pct stop 150"
 assert_calls 1 "pct destroy 150 --purge"
 
 t "Uninstall: unbekannter CT"
