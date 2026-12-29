@@ -571,6 +571,7 @@ MK="$(dirname "$HS")"
 echo "npm $*" >> "$HS/calls.log"
 if [[ "${1:-}" == "--version" || "${1:-}" == "-v" ]]; then echo "11.6.0"; exit 0; fi
 if [[ "${1:-}" == "install" ]]; then
+  if [[ -f "$HS/npm_fail_once" ]]; then rm -f "$HS/npm_fail_once"; echo "mock: npm install fehlgeschlagen (einmalig)" >&2; exit 1; fi
   [[ -f "$HS/npm_fail" ]] && { echo "mock: npm install fehlgeschlagen" >&2; exit 1; }
   spec=""
   for a in "$@"; do
@@ -996,6 +997,13 @@ t "Install: npm install schlägt fehl → Exit 1 + Fehlerkette"
 reset_state
 touch "$HS/npm_fail"
 ec=$(do_install); assert_exit 1 "$ec"; assert_out "FEHLER"; assert_out "Phase     : Open-Workspace-Paket"
+
+t "Install: npm-Retry bei einmaligem Registry-Fehler (Publish-Race)"
+reset_state
+touch "$HS/npm_fail_once"
+ec=$(do_install); assert_exit 0 "$ec"
+assert_out "npm install fehlgeschlagen (Versuch 1/3"
+assert_fcontains "$HS/installed_version" "0.1.0-beta.3"
 
 t "Install: Benutzer, Datenverzeichnis, env-Datei"
 reset_state

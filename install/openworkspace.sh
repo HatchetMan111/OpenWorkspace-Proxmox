@@ -683,11 +683,20 @@ if curl -fsSL --retry 3 --retry-delay 2 --max-time 300 -o "$TGZ" "${BASE}/openwo
     rm -f "$TGZ"
   fi
 fi
+npm_retry() {
+  local n
+  for n in 1 2 3; do
+    if npm install -g --no-audit --no-fund --fetch-retries=3 --fetch-timeout=120000 "$@"; then return 0; fi
+    echo "npm install fehlgeschlagen (Versuch ${n}/3, evtl. Registry-Publish-Race) – warte 10 s" >&2
+    sleep 10
+  done
+  return 1
+}
 if [ "$dl" -eq 0 ]; then
   echo ">>> Installiere aus der npm-Registry (Integritätsprüfung durch npm): openworkspace.io@${VER}"
-  npm install -g --no-audit --no-fund --fetch-retries=3 --fetch-timeout=120000 "openworkspace.io@${VER}"
+  npm_retry "openworkspace.io@${VER}"
 else
-  npm install -g --no-audit --no-fund --fetch-retries=3 --fetch-timeout=120000 "$TGZ"
+  npm_retry "$TGZ"
 fi
 rm -rf /tmp/ows-install
 command -v ows >/dev/null 2>&1 || { echo "ows-Befehl fehlt nach npm install -g" >&2; exit 1; }
