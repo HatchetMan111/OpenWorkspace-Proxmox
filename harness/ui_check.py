@@ -76,10 +76,12 @@ MEASURE_JS = r"""
   const body = document.body;
   const htmlStyle = getComputedStyle(de);
   const bodyStyle = getComputedStyle(body);
+  // Erlaubt sind Elemente in horizontalen Scrollern (auto/scroll) und dekorative,
+  // von einem Vorfahren geclippte Elemente (overflow hidden/clip – lösen kein Scrollen aus).
   const allowed = (el) => {
     for (let p = el.parentElement; p && p !== body; p = p.parentElement) {
       const s = getComputedStyle(p);
-      if (["auto", "scroll"].includes(s.overflowX)) return true;
+      if (["auto", "scroll", "hidden", "clip"].includes(s.overflowX)) return true;
     }
     return false;
   };
