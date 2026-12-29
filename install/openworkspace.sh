@@ -1007,15 +1007,16 @@ update_script() {
 
   pct exec "$CTID" -- test -f "$ENV_FILE" || die "Keine Open-Workspace-Installation in CT ${CTID} (${ENV_FILE} fehlt)."
 
-  local old_ver new_ver env_before env_after inst_before inst_after admin_email
+  local old_ver new_ver env_before env_after inst_before inst_after
   old_ver=$(package_version_inner)
   [[ -n "$old_ver" ]] || old_ver="unbekannt"
   new_ver=$(resolve_latest_version)
   [[ -n "$new_ver" ]] || new_ver="$FALLBACK_VERSION"
   msg_info "Version: ${old_ver} → ${new_ver}"
 
-  admin_email=$(read_meta ADMIN_EMAIL)
-  ADMIN_EMAIL="${ADMIN_EMAIL:-$admin_email}"
+  ADMIN_EMAIL="${ADMIN_EMAIL:-$(read_meta ADMIN_EMAIL)}"
+  ADMIN_NAME="${ADMIN_NAME:-$(read_meta ADMIN_NAME)}"
+  ADMIN_ORG="${ADMIN_ORG:-$(read_meta ADMIN_ORG)}"
   ADMIN_PASSWORD="${ADMIN_PASSWORD:-}"
 
   env_before=$(pct exec "$CTID" -- sha256sum "$ENV_FILE" 2>/dev/null | awk '{print $1}' || true)
