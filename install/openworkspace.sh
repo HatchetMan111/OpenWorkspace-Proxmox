@@ -1113,12 +1113,13 @@ ask() { # <Prompt> <Default> <Zielvariable>
   printf -v "$__var" '%s' "${answer:-$default}"
 }
 ask_yes_no() { # <Prompt> <Default y|n>
-  local prompt=$1 default=${2:-n} answer=""
+  local prompt=$1 default=${2:-n} answer="" hint="[j/N]"
+  [[ "$default" == "y" ]] && hint="[J/n]"
   if (( NON_INTERACTIVE )); then
     [[ "$default" == "y" ]]
     return
   fi
-  read -r -p "${prompt} [j/N]: " answer || answer=""
+  read -r -p "${prompt} ${hint}: " answer || answer=""
   answer=${answer:-$default}
   [[ "$answer" =~ ^[jJyY]$ ]]
 }
