@@ -27,7 +27,7 @@ Mit Optionen (direkt hinter dem schließenden Anführungszeichen oder mit `--`):
 bash -c "$(wget --no-cache --no-cookies -qLO - https://raw.githubusercontent.com/HatchetMan111/OpenWorkspace-Proxmox/main/install/openworkspace.sh)" -- --non-interactive --id 150 --admin-email du@example.org --admin-password 'DeinSicheresPasswort'
 ```
 
-**Was das Script tut:** Community-Check (kein offizielles Script) → prüft Storage/Template → legt einen unprivilegierten Debian-13-LXC (Fallback Debian 12, Hostname `openworkspace`, `nesting=1,keyctl=1`, `onboot=1`) an → installiert Basis-Pakete + **Node.js 24** (NodeSource `nodistro`) → lädt `openworkspace.io@<version>` von GitHub-Release und prüft **SHA-256 gegen `SHA256SUMS`** (sonst npm-Registry-Fallback) → legt Systembenutzer `ows`, `/var/lib/open-workspace`, `/etc/open-workspace/server.env` (0600) und die systemd-Unit `openworkspace.service` an → startet den Dienst → wartet auf `/workspace-api/health/ready` → liest den **Einmal-Setup-Link** aus dem Journal und legt per `ows setup` das **Administrator-Konto** mit dem übergebenen/gewählten Passwort an → verifiziert Health, Web-UI (`/` = 200) und Login (`POST /workspace-api/account/sign-in/password` = 200, `step: done`).
+**Was das Script tut:** Community-Check (kein offizielles Script) → prüft Storage/Template → legt einen unprivilegierten Debian-13-LXC (Fallback Debian 12, Hostname `openworkspace`, `nesting=1,keyctl=1`, `onboot=1`) an → installiert Basis-Pakete + **Node.js 24** (NodeSource `nodistro`) → lädt `openworkspace.io@<version>` von GitHub-Release und prüft **SHA-256 gegen `SHA256SUMS`** (sonst npm-Registry-Fallback mit 3× Retry bei Registry-Publish-Races) → legt Systembenutzer `ows`, `/var/lib/open-workspace`, `/etc/open-workspace/server.env` (0600) und die systemd-Unit `openworkspace.service` an → startet den Dienst → wartet auf `/workspace-api/health/ready` → liest den **Einmal-Setup-Link** aus dem Journal und legt per `ows setup` das **Administrator-Konto** mit dem übergebenen/gewählten Passwort an → verifiziert Health, Web-UI (`/` = 200) und Login (`POST /workspace-api/account/sign-in/password` = 200, `step: done`).
 
 ### Ressourcen
 
@@ -132,7 +132,10 @@ Open Workspace ist eine **serverbasierte, online-only** Multi-User-Anwendung (Lo
 - **Node.js ≥ 24.7 Pflicht:** Der Installer nutzt NodeSource 24.x (aktuell 24.24.0). Kein Debian-eigenes Node.
 - **Erster Start dauert:** Beim ersten Start installiert der Server 32 Features und legt SQLite-Schemata an (auf schwacher CPU 1–3 Minuten); der Installer wartet bis 180 s auf `/workspace-api/health/ready`.
 - **RAM:** Upstream empfiehlt für 1–50 Plätze 8 GB RAM; gemessene RSS ca. 0,7–1,1 GB. `--heap-mb` setzt `NODE_OPTIONS=--max-old-space-size` (Default 2048). Kleiner CT (2–4 GB) nur für Tests.
-- **Disk & Storage:** 16 GB reichen für Test; produktiv ≥ 250 GB einplanen (Drive-Dateien, Mail, Backups). Auf Hosts mit fast vollem Thin-Pool wählt der Installer automatisch `local`/`dir` oder bricht vor `pct create` ab.
+- **Disk & Storage:** 16 GB reichen für Test; produktiv ≥ 250 GB einplanen (Drive-Dateien, Mail, Backups). Auf Hosts mit fast vollem Thin-Pool wählt der Installer automatisch `local`/`dir` oder bricht vor `pct create` ab. Reicht der freie Platz auf dem Host nicht für die Default-16-GB-Disk, mit `--disk 10` installieren (so im zweiten Live-Test) oder die Disk später vergrößern (`pct resize <CTID> rootfs +100G`).
+- **Bare One-Liner bei bestehendem CT:** Existiert bereits ein eigener CT mit Hostname `openworkspace`, findet der Installer ihn auch ohne `--id` und fragt „Update von Open Workspace in <ID> durchführen? [J/n]" – mit `--id <CTID>` wird gezielt dieser CT verwendet, mit `--force --yes` neu aufgesetzt.
+- **npm-Registry-Races:** Beim Installieren/Aktualisieren kann npm eine Version kurzzeitig nicht finden (z. B. `@aws-sdk/client-s3 … notarget`, weil abhängige Pakete Sekunden später erscheinen). Der Installer versucht `npm install -g` bis zu 3× im Abstand von 10 s; Normalweg bleibt der Release-Tarball mit SHA-256-Prüfung.
+- **Uninstall/Force stoppt den CT vorher:** `pct stop` auf PVE 9.1.1 kennt kein `--timeout`; der Installer ruft `pct stop <ID>` ohne Option auf und löscht danach mit `pct destroy --purge` (im zweiten Live-Test verifiziert).
 - **SQLite vs. PostgreSQL:** Standard ist SQLite (ein Server, kleine Teams). Für 50+ Plätze/PostgreSQL ab Installation auf PostgreSQL setzen (`WORKSPACE_DATABASE=postgres`, `WORKSPACE_DATABASE_URL=…` in `server.env`, DB vorher anlegen) – Rückweg von PostgreSQL zu SQLite ist nicht vorgesehen.
 - **Office-Lizenz:** Ohne eigene Lizenz kontaktiert der Server `univer.ai` für die kostenlose Lizenz (nur lokale/private IP-Muster, keine Dokumente/Kontodaten). Offline/air-gapped: `WORKSPACE_EXCHANGE_AUTOMATIC_LICENSE=false` setzen → Entwicklungs-Lizenz nur für `localhost`/`127.0.0.1`, für LAN-Zugriff eigene Univer-Lizenz hinterlegen.
 - **Meet ohne Audio/Video:** Ohne optionalen Media-Service (mediasoup) sehen sich Teilnehmer nur; für Video/Audio Media-Service+Ports (UDP/TCP 44000) und bei NAT einen TURN-Relay nachrüsten.
@@ -157,14 +160,16 @@ Vor der Installation Backup/Snapshot der bestehenden CTs/VMs bzw. der PVE-Konfig
 
 ## Tests
 
-- **Mock-PVE-Harness:** `bash harness/run.sh` → **286/286 Assertions grün** (Argument-/Optionsvalidierung, Storage-/Template-Wahl inkl. Reserve-Regel/KiB/Bytes/Arch-Filter, Container-Erstellung, NodeSource-/Tarball-/SHA-256-/npm-Fallback, env/Unit, Setup-Link/`ows setup`/Login, Fehlerfälle, One-Liner-Formen, Update/Status/Uninstall, Idempotenz/`--force`, Logrechte).
+- **Mock-PVE-Harness:** `bash harness/run.sh` → **289/289 Assertions grün** (Argument-/Optionsvalidierung, Storage-/Template-Wahl inkl. Reserve-Regel/KiB/Bytes/Arch-Filter, Container-Erstellung, NodeSource-/Tarball-/SHA-256-/npm-Fallback inkl. Retry bei Registry-Publish-Race, env/Unit, Setup-Link/`ows setup`/Login, Fehlerfälle, One-Liner-Formen, Update/Status/Uninstall inkl. `pct stop`, Idempotenz/`--force`, Default-Hinweis `[J/n]`, Logrechte).
 - **UI-Check (Playwright):** `BASE_URL=… OW_EMAIL=… OW_PASS=… python3 harness/ui_check.py` (Viewports 320–1920 px, Login-Flow, PWA-Bausteine, Konsole/Netzwerk).
 - **Vorschaubilder:** `BASE_URL=… OW_EMAIL=… OW_PASS=… python3 harness/capture_preview.py` → `docs/preview.png` + `docs/preview-mobile.png`.
 - **Live-Nachweis:** siehe unten.
 
 ## Live-Nachweis
 
-**Real auf Proxmox VE 9.1.1 getestet (2026-12-29, ProxSmartHome 10.120.1.11, Kernel 6.17.2-2-pve, Installer-Commit `cfe6451`):**
+**Real auf Proxmox VE 9.1.1 getestet (2026-12-29, ProxSmartHome 10.120.1.11, Kernel 6.17.2-2-pve):**
+
+### Test 1 – CT 119 (Installer-Commit `cfe6451`)
 
 - **Frischer Install über den veröffentlichten One-Liner** (`raw.githubusercontent.com/HatchetMan111/OpenWorkspace-Proxmox/main/install/openworkspace.sh`, Raw 200, SHA-256 lokal == remote) → **Exit 0**
 - CT **119** `openworkspace` @ **10.120.1.102:3010**, unprivileged, `onboot: 1`, `features: nesting=1,keyctl=1`, `rootfs: local:119/vm-119-disk-0.raw,size=16G` (Storage automatisch `local`, weil die Thin-Pool-Reserve-Regel auf `local-lvm` griff), 4 vCPU / 8192 MB RAM / 2048 MB Swap
@@ -177,5 +182,23 @@ Vor der Installation Backup/Snapshot der bestehenden CTs/VMs bzw. der PVE-Konfig
 - **Passwortänderung getestet:** `PUT /workspace-api/account/password` mit Session-Cookie (alt → neu) = 200; Login mit neuem Passwort = 200 (`step: done`), UI-Login mit neuem Passwort = „Home - Drive"; Zurückwechseln auf das alte Passwort wird von der Wiederholungs-Policy erwartungsgemäß abgelehnt (`400 reused`)
 - **UI-/PWA-Check** (`harness/ui_check.py`, Playwright/Chromium): **64 grün, 0 Probleme, 15 Upstream-Hinweise** – Login-Seite + angemeldete Drive-Ansicht bei Mobile 320/360/375/390/414/430 px, Tablet 768, Desktop 1024/1280/1440/1920 px: kein horizontales Scrollen (`scrollWidth == innerWidth`, `scrollX = 0`), keine Überläufer, sichtbare Inputs ≥ 16 px, keine JS-Konsolenfehler, keine 4xx/5xx-Antworten; Tab-Fokus sichtbar (`outline: 2px solid`). Upstream-Hinweise: kompakte Touch-Ziele (< 40 px, z. B. Sidebar-Links 32 px, „Suggested files"-Button 32 px, Mobil-Menü 36 px) und **keine PWA**: kein Manifest, kein `apple-touch-icon`, kein Service Worker, kein `viewport-fit=cover` (die Upstream-Web-UI ist online-only; `theme-color` + Favicon sind vorhanden)
 - **Vorschaubilder:** `docs/preview.png` (1440×900, 89 KB) und `docs/preview-mobile.png` (390×844, 35 KB) – echte Live-UI (Drive-Startseite, angemeldet als fiktiver Test-Admin `admin@nordlicht.example`)
-- **Mock-Harness:** `bash harness/run.sh` → **286/286 Assertions grün**
-- **Nicht live getestet:** `--uninstall` (CT 119 bleibt als Live-Instanz stehen; im Harness getestet), Meet-Audio/Video (optionaler Media-Service), KI-Provider, externer Mailversand (Domain/DNS), HTTPS-Reverse-Proxy, PostgreSQL-Modus. Der Live-CT läuft mit **fiktiven Testdaten** (`admin@nordlicht.example`, Organisation „Nordlicht GmbH").
+
+### Test 2 – frischer End-to-End-Test CT 123 (Installer-Commit `2e1afd7`)
+
+- **Frischer interaktiver Install über den veröffentlichten One-Liner** – nur Standard-Aufruf mit `-- --id 123`, alle Abfragen mit Enter/Default beantwortet (Storage-Abfrage `10` GB Disk wegen knappem Host-Platz; Raw-Script 200, SHA-256 `2ea707d1…` lokal == remote) → **Exit 0** (Log `/tmp/ow-fresh-123c.log`)
+- CT **123** `openworkspace` @ **10.120.1.47:3010** (DHCP), `unprivileged: 1`, `onboot: 1`, `features: nesting=1,keyctl=1`, `rootfs: local:123/vm-123-disk-0.raw,size=10G`, 4 vCPU / 8192 MB RAM / 2048 MB Swap. Generierte Zugangsdaten (Root-Passwort und Admin-Passwort, je 24 Zeichen) standen nur in der Summary und sind nicht im README. Admin `admin@openworkspace.local` (Organisation „Open Workspace", Name „Administrator") per Einmal-Setup-Link + `ows setup` angelegt
+- `systemctl is-active openworkspace` = `active`; `health/ready` = 200, `health/live` = 200, `GET /` = 200; Login-API mit dem generierten Passwort = 200 `{"step":"done"}`; Disk 2,3 GB von 10 GB belegt (Paket 828 MB, `/var/lib/open-workspace` 11 MB), RAM ca. 450 MB
+- **UI-Check auf dem frischen CT** (`harness/ui_check.py`, Playwright/Chromium): **64 grün, 0 Probleme, 15 Upstream-Hinweise** – Login mit dem generierten Passwort → Drive-Ansicht „Home – Drive"
+- **Status-Test** (`-- --status --id 123`): Exit 0 – running, Service active, HTTP 200, Version 0.1.0-beta.3, Admin `admin@openworkspace.local`
+- **Reboot-Test** (`pct reboot 123`): `boot_id` gewechselt (echter Neustart), Service `active`, `health/ready` = 200 nach **49 s**, IP unverändert `10.120.1.47`, `GET /` = 200, Login 200; SHA-256 von `server.env` (`ac626974…`), `installation.json` (`7bc7d796…`) und `secret.key` (`90bdb280…`) vorher == nachher; `onboot: 1`
+- **Update-Test** (veröffentlichter One-Liner `-- --update --id 123 --admin-password …`): **Exit 0**; Hashes von `server.env`/`installation.json`/`secret.key` vorher == nachher; `/etc/open-workspace/installer.env` mit `ADMIN_NAME=Administrator`, `ADMIN_ORG=Open Workspace`, `INSTALLED_VERSION=0.1.0-beta.3` erhalten; Version `0.1.0-beta.3 → 0.1.0-beta.3`; Service `active`, `health/ready` = 200, Login 200
+- **Uninstall-Test live** (veröffentlichter One-Liner `-- --uninstall --id 123 --yes`): **Exit 0** → CT 123 gestoppt und entfernt (`pct status 123`: Konfiguration existiert nicht mehr, nicht mehr in `pct list`, `/etc/pve/lxc/123.conf` weg, `nextid` = 123); freier Platz auf `local` von 7,0 GiB auf 11 GiB gestiegen. CT 123 ist danach vollständig entfernt; als dauerhafte Live-Instanz bleibt CT 119 stehen
+- **Beim frischen Test gefundene & behobene Fehler:**
+  - `npm error notarget No matching version found for @aws-sdk/client-s3@^3.1199.0` (transientes Registry-Publish-Race: abhängiges Paket erschien Sekunden später) → `npm install -g` versucht es jetzt bis zu 3× mit 10 s Pause (`eceeb2c`); Install-Lauf danach Exit 0
+  - `ask_yes_no` zeigte `[j/N]` obwohl Default „ja" (Update-Angebot) → korrekter Hinweis `[J/n]` (`0a26f49`)
+  - `pct stop 123 --timeout 60` → `Unknown option: timeout` auf PVE 9.1.1, dadurch scheiterte `--uninstall`/`--force` am laufenden CT → `pct stop <ID>` ohne Option (`2e1afd7`); Uninstall-Test danach live Exit 0
+  - Mock-Harness nach den Fixes: **289/289 Assertions grün**
+
+### Nicht live getestet
+
+Meet-Audio/Video (optionaler Media-Service), KI-Provider, externer Mailversand (Domain/DNS), HTTPS-Reverse-Proxy, PostgreSQL-Modus. CT 119 läuft mit **fiktiven Testdaten** (`admin@nordlicht.example`, Organisation „Nordlicht GmbH"); CT 123 wurde nach dem Test per `--uninstall` entfernt.
