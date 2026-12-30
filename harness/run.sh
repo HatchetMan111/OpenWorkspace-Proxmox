@@ -546,7 +546,7 @@ if [[ "${1:-}" == "-e" ]]; then
   case "$code" in
     *registry.npmjs.org*)
       if [[ -f "$HS/registry_fail" ]]; then exit 4; fi
-      cat "$HS/latest_version" 2>/dev/null || echo 0.1.0-beta.3
+      cat "$HS/latest_version" 2>/dev/null || echo 0.1.0-beta.4
       exit 0 ;;
     *process.versions.node*) exit 0 ;;
   esac
@@ -980,12 +980,12 @@ touch "$HS/download_fail"
 ec=$(do_install); assert_exit 0 "$ec"
 assert_fcontains "$HS/npm_source.log" "registry"
 
-t "Install: fehlende Registry → gepinnter Fallback 0.1.0-beta.3"
+t "Install: fehlende Registry → gepinnter Fallback 0.1.0-beta.4"
 reset_state
 touch "$HS/registry_fail"
 ec=$(do_install); assert_exit 0 "$ec"
-assert_fcontains "$HS/installed_version" "0.1.0-beta.3"
-assert_out "Fallback 0.1.0-beta.3"
+assert_fcontains "$HS/installed_version" "0.1.0-beta.4"
+assert_out "Fallback 0.1.0-beta.4"
 
 t "Install: --version pinnt die Paketversion"
 reset_state

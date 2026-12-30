@@ -60,7 +60,7 @@ Default: **4 vCPU, 8192 MB RAM, 2048 MB Swap, 16 GB Disk**, unprivileged, `onboo
 | `--admin-org NAME` | Name der Organisation | `Open Workspace` |
 | `--admin-password PW` (Alias `--password`) | Admin-Passwort (≥ 12 Zeichen) | automatisch generiert (Summary) |
 | `--heap-mb MB` | `NODE_OPTIONS=--max-old-space-size` | `2048` |
-| `--version TAG` | npm-Paketversion von `openworkspace.io` | neueste vom npm-Registry, Fallback `0.1.0-beta.3` |
+| `--version TAG` | npm-Paketversion von `openworkspace.io` | neueste vom npm-Registry, Fallback `0.1.0-beta.4` |
 | `--update` | Paket auf neueste Version aktualisieren, Daten/Konfiguration erhalten | – |
 | `--status` | CT, Dienst, HTTP-Health, Version, Admin-Konto anzeigen | – |
 | `--uninstall [--yes]` | Container inkl. Datenbank/Dateien löschen (`--purge`) | – |
@@ -106,7 +106,7 @@ bash -c "$(wget --no-cache --no-cookies -qLO - https://raw.githubusercontent.com
 bash -c "$(wget --no-cache --no-cookies -qLO - https://raw.githubusercontent.com/HatchetMan111/OpenWorkspace-Proxmox/main/install/openworkspace.sh)" -- --uninstall --id <CTID> --yes
 ```
 
-`--update` prüft vorher/nachher per SHA-256, dass `/etc/open-workspace/server.env`, `installation.json`, `secret.key` und die Datenbank unverändert erhalten bleiben, installiert die neue Version über den verifizierten Release-Tarball (npm-Fallback) und startet `openworkspace` neu (mit Login-Check, wenn `--admin-password`/`APP_PASSWORD` mitgegeben wird). Version pinnen: `--version 0.1.0-beta.3`.
+`--update` prüft vorher/nachher per SHA-256, dass `/etc/open-workspace/server.env`, `installation.json`, `secret.key` und die Datenbank unverändert erhalten bleiben, installiert die neue Version über den verifizierten Release-Tarball (npm-Fallback) und startet `openworkspace` neu (mit Login-Check, wenn `--admin-password`/`APP_PASSWORD` mitgegeben wird). Version pinnen: `--version 0.1.0-beta.4`.
 
 ## Offline-Verhalten
 
@@ -128,7 +128,7 @@ Open Workspace ist eine **serverbasierte, online-only** Multi-User-Anwendung (Lo
 
 ## Bekannte Stolpersteine
 
-- **Beta-Software:** Open Workspace ist `0.1.0-beta.3` (sehr aktive Entwicklung, tägliche Commits). Vor Updates Backup ziehen; Breaking Changes/DB-Migrationen sind möglich.
+- **Beta-Software:** Open Workspace ist `0.1.0-beta.4` (sehr aktive Entwicklung, tägliche Commits). Vor Updates Backup ziehen; Breaking Changes/DB-Migrationen sind möglich.
 - **Node.js ≥ 24.7 Pflicht:** Der Installer nutzt NodeSource 24.x (aktuell 24.24.0). Kein Debian-eigenes Node.
 - **Erster Start dauert:** Beim ersten Start installiert der Server 32 Features und legt SQLite-Schemata an (auf schwacher CPU 1–3 Minuten); der Installer wartet bis 180 s auf `/workspace-api/health/ready`.
 - **RAM:** Upstream empfiehlt für 1–50 Plätze 8 GB RAM; gemessene RSS ca. 0,7–1,1 GB. `--heap-mb` setzt `NODE_OPTIONS=--max-old-space-size` (Default 2048). Kleiner CT (2–4 GB) nur für Tests.
@@ -199,6 +199,20 @@ Vor der Installation Backup/Snapshot der bestehenden CTs/VMs bzw. der PVE-Konfig
   - `pct stop 123 --timeout 60` → `Unknown option: timeout` auf PVE 9.1.1, dadurch scheiterte `--uninstall`/`--force` am laufenden CT → `pct stop <ID>` ohne Option (`2e1afd7`); Uninstall-Test danach live Exit 0
   - Mock-Harness nach den Fixes: **289/289 Assertions grün**
 
+### Test 3 – frischer End-to-End-Test CT 100 mit Upstream 0.1.0-beta.4 (2026-12-30, Installer-Code `2e1afd7`)
+
+- **Upstream-Release 0.1.0-beta.4** (30.12.2026) wurde vom Installer automatisch als neueste npm-Version erkannt; GitHub-Release-Tarball + `SHA256SUMS` geladen und per SHA-256 geprüft → `openworkspace.io@0.1.0-beta.4` installiert (Node.js 24.24.0, npm 11.21.3)
+- **Frischer interaktiver Install über den veröffentlichten One-Liner** – Standard-Aufruf mit `-- --id 100`, alle Abfragen mit Enter/Default beantwortet (Disk-Antwort `5` GB, weil auf dem Host nur 5,4 GiB frei waren; Raw 200, SHA-256 `2ea707d1…`) → **Exit 0** (Log `/tmp/ow-fresh-100.log`)
+- **Bare One-Liner mit bestehendem CT 119** (Antwort `n` auf das Update-Angebot): Installer findet CT 119 automatisch, fragt „Update von Open Workspace in 119 durchführen? [J/n]" und beendet mit „Kein Update gewünscht – beende." → Exit 0, CT 119 unverändert (running, `health/ready` = 200)
+- CT **100** `openworkspace` @ **10.120.1.116:3010** (DHCP), `unprivileged: 1`, `onboot: 1`, `features: nesting=1,keyctl=1`, `rootfs: local:100/vm-100-disk-0.raw,size=5G`, 4 vCPU / 8192 MB RAM / 2048 MB Swap; Admin `admin@openworkspace.local` (Organisation „Open Workspace", Name „Administrator") per Einmal-Setup-Link + `ows setup`; generierte Passwörter (Root + Admin) nur in der Summary, nicht im README
+- `systemctl is-active openworkspace` = `active`; `health/ready` = 200, `health/live` = 200, `GET /` = 200; Login-API = 200 `{"step":"done"}`; Disk 2,5 GB von 5 GB belegt (53 %, Paket 945 MB, `/var/lib/open-workspace` 11 MB), RAM ca. 425 MB
+- **UI-Check** (`harness/ui_check.py`, Playwright/Chromium): **64 grün, 0 Probleme, 15 Upstream-Hinweise** – Login mit generiertem Passwort → Drive-Ansicht „Home – Drive"
+- **Status** (`-- --status --id 100`): Exit 0 – running, Service active, HTTP 200, Version 0.1.0-beta.4 (der erste Status-Aufruf lief während einer Host-Lastspitze in einen 10-s-Timeout → HTTP 000; die Wiederholung Sekunden später lieferte 200 – kein Installer-Fehler)
+- **Reboot** (`pct reboot 100`): `boot_id` gewechselt, Service `active`, `health/ready` = 200 nach **43 s**, IP unverändert, Login 200; SHA-256 von `server.env` (`23f52ed7…`), `installation.json` (`5c2ffb54…`) und `secret.key` (`807b4b48…`) vorher == nachher; `onboot: 1`
+- **Update** (veröffentlichter One-Liner `-- --update --id 100 --admin-password …`): **Exit 0**; Version `0.1.0-beta.4 → 0.1.0-beta.4` (Release-Assets neu installiert, Dienst neu gestartet); Hashes und `installer.env` (`ADMIN_NAME=Administrator`, `ADMIN_ORG=Open Workspace`) erhalten; Service `active`, `health/ready` = 200, Login 200
+- **Uninstall live** (veröffentlichter One-Liner `-- --uninstall --id 100 --yes`): **Exit 0** → CT 100 gestoppt und entfernt (`pct status 100` ohne Konfiguration, nicht mehr in `pct list`, `/etc/pve/lxc/100.conf` weg); CT 119 bleibt als Live-Instanz unverändert (`health/ready` = 200)
+- **Mock-Harness:** `bash harness/run.sh` → **289/289 Assertions grün** (Fallback-Version auf `0.1.0-beta.4` aktualisiert)
+
 ### Nicht live getestet
 
-Meet-Audio/Video (optionaler Media-Service), KI-Provider, externer Mailversand (Domain/DNS), HTTPS-Reverse-Proxy, PostgreSQL-Modus. CT 119 läuft mit **fiktiven Testdaten** (`admin@nordlicht.example`, Organisation „Nordlicht GmbH"); CT 123 wurde nach dem Test per `--uninstall` entfernt.
+Meet-Audio/Video (optionaler Media-Service), KI-Provider, externer Mailversand (Domain/DNS), HTTPS-Reverse-Proxy, PostgreSQL-Modus. CT 119 läuft mit **fiktiven Testdaten** (`admin@nordlicht.example`, Organisation „Nordlicht GmbH"); CT 123 (Test 2) und CT 100 (Test 3) wurden nach den Tests per `--uninstall` entfernt.
